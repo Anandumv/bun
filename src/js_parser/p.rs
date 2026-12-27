@@ -347,6 +347,9 @@ pub struct P<'a, 'log, const TYPESCRIPT: bool> {
     /// Used by commonjs_at_runtime
     pub(crate) has_commonjs_export_names: bool,
 
+    /// Only collected with `commonjs_at_runtime`.
+    pub(crate) commonjs_static_exports: crate::commonjs_static_exports::CommonJSStaticExports<'a>,
+
     pub(crate) stack_check: bun_core::StackCheck,
     /// `Parser::parse_only`: where what does not say so itself starts.
     pub(crate) starts_for_parse_only: Option<StartsForParseOnly>,
@@ -8353,6 +8356,11 @@ impl<'a, const TYPESCRIPT: bool> P<'a, '_, TYPESCRIPT> {
             },
             commonjs_named_exports: core::mem::take(&mut self.commonjs_named_exports),
             has_commonjs_export_names: self.has_commonjs_export_names,
+            commonjs_static_exports: if wrap_mode == WrapMode::BunCommonjs {
+                self.commonjs_static_exports.serialize(arena)
+            } else {
+                bun_ast::StoreStr::EMPTY
+            },
 
             hashbang: hashbang.into(),
             trivia: self.take_trivia(),
@@ -8699,6 +8707,9 @@ impl<'a, 'log, const TYPESCRIPT: bool> P<'a, 'log, TYPESCRIPT> {
             this_expr_count: 0,
             parse_pass_symbol_uses: None,
             has_commonjs_export_names: false,
+            commonjs_static_exports: crate::commonjs_static_exports::CommonJSStaticExports::new_in(
+                arena,
+            ),
             should_fold_typescript_constant_expressions: false,
             emitted_namespace_vars: RefMap::default(),
             is_exported_inside_namespace: Default::default(),

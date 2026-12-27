@@ -1561,6 +1561,7 @@ impl<'a, const TYPESCRIPT: bool> P<'a, '_, TYPESCRIPT> {
     fn e_call(p: &mut Self, e: &mut Expr, used_as: UsedAs) {
         let expr = *e;
         let mut e_ = expr.data.e_call().expect("infallible: variant checked");
+        p.record_commonjs_static_export_call(&e_);
         js_ast::prefetch_after(&raw const *e_);
         js_ast::prefetch_after(e_.args.as_ptr());
         let mut import_meta_glob = None;

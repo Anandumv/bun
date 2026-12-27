@@ -476,6 +476,10 @@ impl BinaryExpressionVisitor {
             p.warn_about_commonjs_export_in_esm(e_.left);
         }
 
+        if e_.op == Op::Code::BinAssign {
+            p.record_commonjs_static_export_assignment(&e_.left, &e_.right);
+        }
+
         v.left_used_as = Op::Code::binary_assign_target(e_.op).into();
 
         None

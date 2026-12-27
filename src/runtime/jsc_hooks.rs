@@ -2347,8 +2347,14 @@ fn transpile_source_code_of_any_provenance<const DATA_ONLY: bool>(
                     // Rebuild the cached ESM record for the
                     // isolation source-provider cache (same shape as
                     // `RuntimeTranspilerStore`).
+                    let is_commonjs_module = system == ModuleSystem::CommonJs;
+                    let commonjs_static_exports = if is_commonjs_module {
+                        bun_core::String::clone_utf8(&entry.esm_record)
+                    } else {
+                        bun_core::String::EMPTY
+                    };
                     let module_info = if jsc_vm.use_isolation_source_provider_cache()
-                        && entry.metadata.module_type != CacheModuleType::Cjs
+                        && !is_commonjs_module
                         && !entry.esm_record.is_empty()
                     {
                         bun_bundler::analyze_transpiled_module::ModuleInfoDeserialized::create_from_cached_record(
@@ -2405,10 +2411,11 @@ fn transpile_source_code_of_any_provenance<const DATA_ONLY: bool>(
                     return Ok(ResolvedSource {
                         source_code,
                         source_url: input_specifier.create_if_different(path.text),
-                        is_commonjs_module: system == ModuleSystem::CommonJs,
+                        is_commonjs_module,
                         module_info,
                         tag,
                         bytecode_cache: node_compile_cache_blob.unwrap_or_default(),
+                        commonjs_static_exports,
                         ..Default::default()
                     });
                 }
@@ -2425,6 +2432,7 @@ fn transpile_source_code_of_any_provenance<const DATA_ONLY: bool>(
 
                 let printed_ast = bun_jsc::resolved_source::PrintedAst::new(&parse_result.ast);
                 let system = printed_ast.system;
+                let commonjs_static_exports = parse_result.ast.commonjs_static_exports;
                 // Collect the ESM record while printing, for the isolation
                 // source-provider cache (same shape as `RuntimeTranspilerStore`).
                 let mut module_info: Option<
@@ -2455,7 +2463,11 @@ fn transpile_source_code_of_any_provenance<const DATA_ONLY: bool>(
                     });
                 printer.ctx.reset();
                 {
-                    let mapper = jsc_vm.source_map_handler(&cache, system);
+                    let mapper = jsc_vm.source_map_handler(
+                        &cache,
+                        system,
+                        commonjs_static_exports.slice(),
+                    );
                     let print_result = jsc_vm.transpiler.get().print_with_source_map(
                         // The arena of the AST, not that of the VM's transpiler.
                         &arena_guard.1,
@@ -2502,6 +2514,8 @@ fn transpile_source_code_of_any_provenance<const DATA_ONLY: bool>(
                         .map_err(|_| global_object.throw_string_too_long())?;
                     resolved_source.module_info = module_info;
                     resolved_source.bytecode_cache = node_compile_cache_blob.unwrap_or_default();
+                    resolved_source.commonjs_static_exports =
+                        bun_core::String::clone_utf8(commonjs_static_exports.slice());
                     return Ok(resolved_source);
                 }
 
@@ -2564,6 +2578,9 @@ fn transpile_source_code_of_any_provenance<const DATA_ONLY: bool>(
                     module_info,
                     tag,
                     bytecode_cache: node_compile_cache_blob.unwrap_or_default(),
+                    commonjs_static_exports: bun_core::String::clone_utf8(
+                        commonjs_static_exports.slice(),
+                    ),
                     ..ResolvedSource::printed(printed_ast, source_code)
                 });
             }

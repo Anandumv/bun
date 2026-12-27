@@ -105,6 +105,8 @@ pub struct Ast<'a> {
     /// This is a list of named exports that may exist in a CommonJS module
     /// We use this with `commonjs_at_runtime` to re-export CommonJS
     pub has_commonjs_export_names: bool,
+    /// See `bun_js_parser::commonjs_static_exports`; empty unless the runtime wraps the file as CommonJS.
+    pub commonjs_static_exports: StoreStr,
     pub import_meta_ref: Ref,
     /// Output depends on more than the source text (macros, `import.meta.glob`), so don't cache it.
     pub depends_on_more_than_source: bool,
@@ -155,6 +157,7 @@ impl<'a> Ast<'a> {
             const_values: Default::default(),
             ts_enums: Default::default(),
             has_commonjs_export_names: false,
+            commonjs_static_exports: StoreStr::EMPTY,
             import_meta_ref: Ref::NONE,
             depends_on_more_than_source: false,
             has_deferred_requires: false,
