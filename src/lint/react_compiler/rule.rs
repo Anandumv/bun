@@ -94,6 +94,15 @@ pub fn starts<'a>(file: &'a File<'a>, flavor: Flavor, category: ErrorCategory) -
     starts
 }
 
+/// Applies `environment.validateExhaustiveEffectDependencies` from the rule's options to the shared compiler config.
+pub fn configure_exhaustive_effect_dependencies<'a>(
+    file: &'a File<'a>,
+    flavor: Flavor,
+    mode: Option<crate::ExhaustiveDepsReportMode>,
+) {
+    crate::configure_exhaustive_effect_dependencies(file, flavor, mode);
+}
+
 /// oxlint's `should_run_react_compiler`
 fn should_run(file: &File) -> bool {
     let path = file.path();

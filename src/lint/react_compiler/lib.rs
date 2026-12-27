@@ -22,6 +22,7 @@ pub mod rule;
 mod suppression;
 
 pub use bun_react_compiler::diagnostics::ErrorCategory;
+pub use bun_react_compiler::hir::environment_config::ExhaustiveDepsReportMode;
 pub use compile::Flavor;
 pub use finding::{Detail, Finding, FindingKind, Suggestion};
 pub use oxlint::{Label, Rendered, render_all};
@@ -35,6 +36,9 @@ struct PerFlavor {
     wanted: Cell<Categories>,
     /// The findings, and the value of `wanted` when the compiler ran.
     findings: OnceCell<(Vec<Finding>, Categories)>,
+    /// From a rule's `environment.validateExhaustiveEffectDependencies` option. Outer `None` means no rule set it;
+    /// `Some(None)` means the option turned the check off; `Some(Some(mode))` means that mode.
+    exhaustive_effect_dependencies: Cell<Option<Option<ExhaustiveDepsReportMode>>>,
 }
 
 #[derive(Default)]
@@ -57,6 +61,26 @@ pub fn want<'a>(file: &'a File<'a>, flavor: Flavor, category: ErrorCategory) {
     if let Some(per_flavor) = per_flavor(file, flavor) {
         (per_flavor.wanted).set(per_flavor.wanted.get().with(category));
     }
+}
+
+/// Records `environment.validateExhaustiveEffectDependencies` from a rule's options. It only has an effect before the
+/// first [`findings`] call. Later calls overwrite earlier ones.
+pub fn configure_exhaustive_effect_dependencies<'a>(
+    file: &'a File<'a>,
+    flavor: Flavor,
+    mode: Option<ExhaustiveDepsReportMode>,
+) {
+    if let Some(per_flavor) = per_flavor(file, flavor) {
+        per_flavor.exhaustive_effect_dependencies.set(Some(mode));
+    }
+}
+
+/// The mode set by [`configure_exhaustive_effect_dependencies`], if any.
+pub(crate) fn exhaustive_effect_dependencies_option<'a>(
+    file: &'a File<'a>,
+    flavor: Flavor,
+) -> Option<Option<ExhaustiveDepsReportMode>> {
+    per_flavor(file, flavor)?.exhaustive_effect_dependencies.get()
 }
 
 /// The compiler's diagnostics for the file in the [wanted](want) categories, in the compiler's

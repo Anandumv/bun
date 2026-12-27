@@ -1,13 +1,16 @@
 use bun_lint::prelude::*;
 use bun_lint::rule::Plugin;
-use bun_lint_react_compiler::{ErrorCategory, Flavor, rule};
+use bun_lint_react_compiler::{ErrorCategory, ExhaustiveDepsReportMode, Flavor, rule};
 
 /// A React Compiler rule, which reports the diagnostics of one category. `RULE` below `RULES.len()` is oxlint's
 /// `react/..` rule for that entry of [`RULES`]. From `RULES.len()` on it's eslint-plugin-react-hooks' `react-hooks/..`
 /// rule for the same entries.
 ///
-/// The plugin's rule has one option, an object that's merged into the compiler's options. It's ignored here.
-pub struct CompilerRule<const RULE: usize = 0>;
+/// The plugin's rule has one option, an object that's merged into the compiler's options. This applies
+/// `environment.validateExhaustiveEffectDependencies` from that object; other keys are ignored.
+pub struct CompilerRule<const RULE: usize = 0> {
+    exhaustive_effect_dependencies: Option<Option<ExhaustiveDepsReportMode>>,
+}
 
 /// (name, category, its kind in oxlint, whether it's in the plugin's `recommended` config)
 const RULES: [(&str, ErrorCategory, Kind, bool); 26] = [
@@ -44,6 +47,26 @@ impl<const RULE: usize> CompilerRule<RULE> {
     const CATEGORY: ErrorCategory = RULES[RULE % RULES.len()].1;
 }
 
+/// The plugin's `environment.validateExhaustiveEffectDependencies`. `None` if the key is missing or unrecognized.
+fn parse_exhaustive_effect_dependencies(options: &Options) -> Option<Option<ExhaustiveDepsReportMode>> {
+    let value = options
+        .object(0)
+        .object("environment")
+        .get("validateExhaustiveEffectDependencies")?;
+    Some(match value {
+        Json::Bool(true) => Some(ExhaustiveDepsReportMode::All),
+        Json::Bool(false) => None,
+        Json::String(s) => match s.as_slice() {
+            b"all" | b"true" => Some(ExhaustiveDepsReportMode::All),
+            b"off" | b"false" => None,
+            b"missing-only" => Some(ExhaustiveDepsReportMode::MissingOnly),
+            b"extra-only" => Some(ExhaustiveDepsReportMode::ExtraOnly),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 impl<const RULE: usize> Rule for CompilerRule<RULE> {
     const META: Meta = {
         let (name, category, kind, is_recommended) = RULES[RULE % RULES.len()];
@@ -67,12 +90,20 @@ impl<const RULE: usize> Rule for CompilerRule<RULE> {
     const ON: On = On::new().finish();
     type State<'a> = ();
 
-    fn new(_: &Options) -> Self {
-        Self
+    fn new(options: &Options) -> Self {
+        Self {
+            exhaustive_effect_dependencies: parse_exhaustive_effect_dependencies(options),
+        }
     }
 
     fn start<'a>(&self, file: &'a File<'a>) -> Option<()> {
-        rule::starts(file, Self::FLAVOR, Self::CATEGORY).then_some(())
+        if !rule::starts(file, Self::FLAVOR, Self::CATEGORY) {
+            return None;
+        }
+        if let Some(mode) = self.exhaustive_effect_dependencies {
+            rule::configure_exhaustive_effect_dependencies(file, Self::FLAVOR, mode);
+        }
+        Some(())
     }
 
     fn finish(&self, cx: &mut Cx<'_, Self>) {

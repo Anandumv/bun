@@ -37,8 +37,13 @@ pub(crate) struct Compiler<'a> {
 }
 
 /// oxlint's `react_compiler_plugin_options`, or the plugin's `COMPILER_OPTIONS`. With `has_no_foreign_config` we don't
-/// follow the plugin where that would make a rule useless.
-fn config_of(flavor: Flavor, has_no_foreign_config: bool) -> EnvironmentConfig {
+/// follow the plugin where that would make a rule useless. `exhaustive_effect_dependencies` is the rule option that the
+/// plugin merges into those defaults (`environment.validateExhaustiveEffectDependencies`).
+fn config_of(
+    flavor: Flavor,
+    has_no_foreign_config: bool,
+    exhaustive_effect_dependencies: Option<Option<ExhaustiveDepsReportMode>>,
+) -> EnvironmentConfig {
     let is_oxlint = flavor == Flavor::Oxlint;
     EnvironmentConfig {
         validate_ref_access_during_render: true,
@@ -67,9 +72,12 @@ fn config_of(flavor: Flavor, has_no_foreign_config: bool) -> EnvironmentConfig {
         validate_hooks_usage: true,
         validate_no_derived_computations_in_effects: true,
         validate_exhaustive_memoization_dependencies: true,
-        // The plugin keeps this behind a flag that's off, so its `exhaustive-effect-dependencies` never reports.
-        validate_exhaustive_effect_dependencies: (is_oxlint || has_no_foreign_config)
-            .then_some(ExhaustiveDepsReportMode::All),
+        // The plugin keeps this behind a flag that's off; a rule option turns it on. Without an ESLint config we turn
+        // it on so the rule isn't empty.
+        validate_exhaustive_effect_dependencies: match exhaustive_effect_dependencies {
+            Some(mode) => mode,
+            None => (is_oxlint || has_no_foreign_config).then_some(ExhaustiveDepsReportMode::All),
+        },
         ..EnvironmentConfig::default()
     }
 }
@@ -80,7 +88,11 @@ impl<'a> Compiler<'a> {
             file,
             flavor,
             wanted,
-            config: config_of(flavor, file.language().has_no_foreign_config()),
+            config: config_of(
+                flavor,
+                file.language().has_no_foreign_config(),
+                crate::exhaustive_effect_dependencies_option(file, flavor),
+            ),
             arena: bun_alloc::Arena::new(),
         }
     }

@@ -156,6 +156,40 @@ describe.concurrent("React Compiler rules only match eslint-plugin-react-hooks w
       "2:45 react-hooks/capitalized-calls",
     ]);
   });
+
+  test("with an ESLint config, exhaustive-effect-dependencies follows its environment option", async () => {
+    const heading = `import { useEffect } from "react";
+export function Heading({ title, unread }) {
+  useEffect(() => {
+    document.title = title;
+  }, [title, unread]);
+  return <h1>{unread}</h1>;
+}
+`;
+    const config = (options?: unknown) =>
+      JSON.stringify({
+        root: true,
+        parserOptions: { ecmaVersion: 2022, sourceType: "module", ecmaFeatures: { jsx: true } },
+        plugins: ["react-hooks"],
+        rules: {
+          "react-hooks/exhaustive-effect-dependencies": options === undefined ? "error" : ["error", options],
+        },
+      });
+    const files = (options?: unknown) => ({
+      ".eslintrc.json": config(options),
+      "heading.jsx": heading,
+    });
+    // Default with an ESLint config: the plugin leaves the check off, so nothing is reported.
+    expect(briefly(await lint(files(), "react-hooks/", ["heading.jsx"]))).toEqual([]);
+    // The same option the plugin merges into COMPILER_OPTIONS turns the check on.
+    expect(
+      briefly(
+        await lint(files({ environment: { validateExhaustiveEffectDependencies: "all" } }), "react-hooks/", [
+          "heading.jsx",
+        ]),
+      ),
+    ).toEqual(["5:14 react-hooks/exhaustive-effect-dependencies"]);
+  });
 });
 
 describe.concurrent("`import` rules without an ESLint or oxlint config", () => {
