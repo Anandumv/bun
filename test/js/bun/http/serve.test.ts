@@ -4171,6 +4171,33 @@ it("allow custom timeout per request", async () => {
   expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "Hello, World!" });
 });
 
+// https://github.com/oven-sh/bun/issues/51770
+// A pending POST used to disarm idleTimeout when the request body finished, so GET was cut
+// and POST with a body was answered. Both must be cut while the handler writes nothing.
+it("idleTimeout cuts a pending GET and a pending POST with a body the same way", async () => {
+  const arrived = { get: Promise.withResolvers<void>(), post: Promise.withResolvers<void>() };
+  const aborted = { get: false, post: false };
+  using server = Bun.serve({
+    port: 0,
+    idleTimeout: 4,
+    async fetch(req) {
+      const kind = req.method === "POST" ? "post" : "get";
+      req.signal.addEventListener("abort", () => (aborted[kind] = true), { once: true });
+      arrived[kind].resolve();
+      // Never answered, so only the idle timeout can close it.
+      return new Promise<Response>(() => {});
+    },
+  });
+
+  const get = fetch(server.url).catch(e => e);
+  const post = fetch(server.url, { method: "POST", body: "{}" }).catch(e => e);
+  await Promise.all([arrived.get.promise, arrived.post.promise]);
+  while (!aborted.get || !aborted.post) await sweep();
+
+  expect(await get).toMatchObject({ code: "ECONNRESET" });
+  expect(await post).toMatchObject({ code: "ECONNRESET" });
+});
+
 // Windows resets the sockets of a process that exits unless they were shut down, which drops what the kernel has yet to send.
 it.each([
   ["Connection: close", 8 * 1024 * 1024],

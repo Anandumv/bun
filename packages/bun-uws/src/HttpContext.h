@@ -654,12 +654,13 @@ private:
                 }
                 httpResponseData->requestBodyBudget -= data.length;
 
-                /* Todo: can this handle timeout for non-post as well? */
                 if (fin) {
-                    /* If we just got the last chunk (or empty chunk), disable timeout. Keep it while a Bun.serve response write is blocked. */
-                    if (!IsNodeHttp && ((struct us_socket_t *) user)->flags.last_write_failed) [[unlikely]] {
+                    if constexpr (!IsNodeHttp) {
+                        /* Keep idleTimeout armed after the request body ends so a pending
+                         * Bun.serve handler that writes nothing is cut the same way as GET. */
                         ((HttpResponse<SSL> *) user)->resetTimeout();
                     } else {
+                        /* node:http manages request/headers timeouts separately. */
                         us_socket_timeout((struct us_socket_t *) user, 0);
                     }
                 } else {
