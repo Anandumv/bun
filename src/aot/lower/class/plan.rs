@@ -456,7 +456,10 @@ pub(super) fn plan_class(
         ClassTransform::None => plan_elements(hir, bound, class, &no_lists, declares, &mut plan),
         ClassTransform::Legacy => {
             plan_elements(hir, bound, class, &no_lists, declares, &mut plan);
-            decorators::move_decorated_fields(hir, &mut plan);
+            // Explicit useDefineForClassFields: true keeps decorated fields defined, as tsc does.
+            if compiled.settings.use_define_for_class_fields != Some(true) {
+                decorators::move_decorated_fields(hir, &mut plan);
+            }
         }
         ClassTransform::Standard => {
             debug_assert_eq!(field_semantics, FieldSemantics::Define);
