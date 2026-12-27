@@ -1202,6 +1202,10 @@ pub(crate) mod js_bundler {
                 this.output.allow_overwrite = allow_overwrite;
             }
 
+            if let Some(write) = config.get_boolean_loose(global_this, "write")? {
+                this.output.write = write;
+            }
+
             if let Some(follow) = config.get_boolean_loose(global_this, "inputSourcemaps")? {
                 this.output.input_sourcemaps = follow;
             }

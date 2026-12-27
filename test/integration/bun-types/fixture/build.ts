@@ -5,6 +5,24 @@ Bun.build({
   splitting: false,
 });
 
+Bun.build({
+  entrypoints: ["hey"],
+  outdir: "./dist",
+  write: false,
+});
+
+Bun.build({
+  entrypoints: ["hey"],
+  outdir: "./dist",
+  write: true,
+});
+
+Bun.build({
+  entrypoints: ["hey"],
+  // @ts-expect-error
+  write: "no",
+});
+
 // Build.CompileTarget should accept SIMD variants (issue #26247)
 expectAssignable<Bun.Build.CompileTarget>("bun-linux-x64-modern");
 expectAssignable<Bun.Build.CompileTarget>("bun-linux-x64-baseline");

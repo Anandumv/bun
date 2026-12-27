@@ -59,7 +59,7 @@ pub(crate) fn check<'a>(
     outputs: &mut dyn Iterator<Item = &'a [u8]>,
     inputs: &mut dyn Iterator<Item = Input<'a>>,
 ) -> crate::Result<()> {
-    if options.output.allow_overwrite {
+    if !options.output.write || options.output.allow_overwrite {
         return Ok(());
     }
 

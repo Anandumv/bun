@@ -941,7 +941,8 @@ impl<'l, 'a> LinkerContext<'l, 'a> {
 
     /// An executable is made from buffers, and the development server serves them.
     pub(crate) fn writes_to_disk(&self) -> bool {
-        !self.resolver.opts.output_dir.is_empty()
+        self.options.write
+            && !self.resolver.opts.output_dir.is_empty()
             && !self.options.compile_mode.is_executable()
             && self.dev_server.is_none()
     }
@@ -1065,6 +1066,7 @@ pub(crate) struct LinkerOptions<'l> {
     pub(crate) css_source_maps: SourceMapOption,
     pub(crate) line_limit: u32,
     pub(crate) abs_paths: crate::options::AbsPaths,
+    pub(crate) write: bool,
     pub(crate) legal_comments: crate::options::LegalComments,
     /// See [`BundleOptions::full_source_maps`].
     pub(crate) full_source_maps: bool,
@@ -1126,6 +1128,7 @@ impl<'l> LinkerOptions<'l> {
             legal_comments: options.legal_comments(),
             line_limit: options.output.line_limit,
             abs_paths: options.output.abs_paths,
+            write: options.output.write,
             target: options.target,
             compile_mode: options.compile_mode,
             metafile: options.metafile,
