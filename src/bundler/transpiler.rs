@@ -1278,6 +1278,7 @@ impl<'a> Transpiler<'a> {
                     keep_directives: false,
                     trivia: self.options.no_bundle_trivia,
                     use_define_for_class_fields: true,
+                    define_experimental_decorated_fields: false,
                     suppress_warnings_about_weird_code: !self.options.warn_about_weird_code
                         || source.path.is_node_module(),
                     features: js_ast::RuntimeFeatures::default(),

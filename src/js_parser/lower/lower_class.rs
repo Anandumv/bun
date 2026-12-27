@@ -40,6 +40,8 @@ enum Decorators {
 struct ClassLoweringInfo {
     decorators: Decorators,
     use_define_for_class_fields: bool,
+    /// `useDefineForClassFields: true` was written in tsconfig (#51571).
+    define_experimental_decorated_fields: bool,
     /// Before the keys are visited, which can turn one into a literal.
     has_computed_instance_field: bool,
 }
@@ -261,12 +263,17 @@ impl ClassLoweringInfo {
         let should_omit_field_initializer = is_declare_or_abstract
             || (prop.initializer.is_none() && decorators != Decorators::Standard);
 
-        // Unlike tsc, Bun never defines a field that has an experimental decorator: that would
-        // hide the accessor that many decorators put on the prototype.
+        // Unlike tsc's default for ES2022+, Bun does not define a field that has an experimental
+        // decorator unless useDefineForClassFields is set to true explicitly: defining would hide
+        // the accessor that many decorators put on the prototype. Explicit true matches tsc so
+        // libraries like MobX 6 that require own properties keep working (#51571).
         let is_assigned = side == ClassSide::Instance && !self.use_define_for_class_fields;
         let must_lower_field = match kind {
             ElementKind::Field => {
-                is_assigned || is_declare_or_abstract || decorators == Decorators::Experimental
+                is_assigned
+                    || is_declare_or_abstract
+                    || (decorators == Decorators::Experimental
+                        && !self.define_experimental_decorated_fields)
             }
             ElementKind::AutoAccessor => is_assigned,
             _ => false,
@@ -432,6 +439,7 @@ impl<'a, const TYPESCRIPT: bool> LowerClassContext<'a, TYPESCRIPT> {
         Some(ClassLoweringInfo {
             decorators,
             use_define_for_class_fields,
+            define_experimental_decorated_fields: p.options.define_experimental_decorated_fields,
             has_computed_instance_field: has_computed_instance_field(class),
         })
     }

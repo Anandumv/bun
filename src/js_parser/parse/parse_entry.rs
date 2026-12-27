@@ -133,6 +133,9 @@ pub struct Options<'a, 'log> {
     pub keep_directives: bool,
     pub trivia: bun_ast::trivia::TriviaOptions,
     pub use_define_for_class_fields: bool,
+    /// `useDefineForClassFields` was set to `true` in tsconfig (not defaulted from the target).
+    /// Only then are experimentally decorated fields defined on the instance (#51571).
+    pub define_experimental_decorated_fields: bool,
     pub suppress_warnings_about_weird_code: bool,
     pub features: RuntimeFeatures,
     /// `None` instead of an empty map.
@@ -210,6 +213,7 @@ impl Options<'_, '_> {
             keep_directives: self.keep_directives,
             trivia: self.trivia,
             use_define_for_class_fields: self.use_define_for_class_fields,
+            define_experimental_decorated_fields: self.define_experimental_decorated_fields,
             suppress_warnings_about_weird_code: self.suppress_warnings_about_weird_code,
             features: RuntimeFeatures {
                 react_fast_refresh: f.react_fast_refresh,
@@ -307,6 +311,8 @@ impl Options<'_, '_> {
 
         if !self.use_define_for_class_fields {
             hasher.update(b"udfcf=0");
+        } else if self.define_experimental_decorated_fields {
+            hasher.update(b"udfcf=1");
         }
 
         self.features.hash_for_runtime_transpiler(hasher);
@@ -314,6 +320,8 @@ impl Options<'_, '_> {
 
     pub fn apply_ts_config(&mut self, config: bun_options_types::tsconfig::TSConfig) {
         self.use_define_for_class_fields = config.use_define_for_class_fields != Some(false);
+        self.define_experimental_decorated_fields =
+            config.use_define_for_class_fields == Some(true);
         self.features.emit_decorator_metadata = config.emit_decorator_metadata == Some(true);
         // "emitDecoratorMetadata" is only for experimental decorators, so it implies them.
         self.features.standard_decorators = !self.ts
@@ -338,6 +346,7 @@ impl Options<'_, '_> {
             keep_directives: false,
             trivia: Default::default(),
             use_define_for_class_fields: true,
+            define_experimental_decorated_fields: false,
             suppress_warnings_about_weird_code: true,
             features: RuntimeFeatures::default(),
             replace_exports: None,

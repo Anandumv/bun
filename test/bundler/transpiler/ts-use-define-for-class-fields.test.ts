@@ -472,6 +472,128 @@ describe("tsconfig compilerOptions.useDefineForClassFields", () => {
     });
   }
 
+  // https://github.com/oven-sh/bun/issues/51571
+  test.concurrent("true: experimentally decorated fields without initializers are still defined", async () => {
+    using dir = tempDir("udfcf-dec-define", {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { experimentalDecorators: true, useDefineForClassFields: true },
+      }),
+      "index.ts": `
+        const dec = (_target: object, _key: string) => {};
+        class A {
+          @dec x?: number;
+          @dec y = 1;
+          z?: number;
+        }
+        process.stdout.write(JSON.stringify(Object.getOwnPropertyNames(new A()).sort()));
+      `,
+    });
+    const { stdout, stderr, exitCode } = await run(String(dir));
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toEqual(["x", "y", "z"]);
+    expect(exitCode).toBe(0);
+  });
+
+  test.concurrent("unset: experimentally decorated fields without initializers stay undefined", async () => {
+    using dir = tempDir("udfcf-dec-unset", {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { experimentalDecorators: true },
+      }),
+      "index.ts": `
+        const dec = (_target: object, _key: string) => {};
+        class A {
+          @dec x?: number;
+          @dec y = 1;
+          z?: number;
+        }
+        process.stdout.write(JSON.stringify(Object.getOwnPropertyNames(new A()).sort()));
+      `,
+    });
+    const { stdout, stderr, exitCode } = await run(String(dir));
+    expect(stderr).toBe("");
+    // Undecorated z is defined (default useDefine), but decorated x is not — Bun's historical default.
+    expect(JSON.parse(stdout)).toEqual(["y", "z"]);
+    expect(exitCode).toBe(0);
+  });
+
+  test.concurrent("false: experimentally decorated fields without initializers are not defined", async () => {
+    using dir = tempDir("udfcf-dec-assign", {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false },
+      }),
+      "index.ts": `
+        const dec = (_target: object, _key: string) => {};
+        class A {
+          @dec x?: number;
+          @dec y = 1;
+          z?: number;
+        }
+        process.stdout.write(JSON.stringify(Object.getOwnPropertyNames(new A()).sort()));
+      `,
+    });
+    const { stdout, stderr, exitCode } = await run(String(dir));
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toEqual(["y"]);
+    expect(exitCode).toBe(0);
+  });
+
+  test.concurrent("true: defining decorated fields matches tsc and hides prototype accessors", async () => {
+    using dir = tempDir("udfcf-dec-hide", {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { experimentalDecorators: true, useDefineForClassFields: true },
+      }),
+      "index.ts": `
+        const log: unknown[] = [];
+        const observe = (target: object, key: string) =>
+          void Object.defineProperty(target, key, { set: (value: unknown) => log.push(key, value) });
+        class A {
+          @observe a = 1;
+          b = log.push("b");
+          @observe c?: number;
+          @observe d = 2;
+        }
+        const instance = new A();
+        process.stdout.write(JSON.stringify({
+          keys: Object.keys(instance).sort(),
+          log,
+          names: Object.getOwnPropertyNames(instance).sort(),
+        }));
+      `,
+    });
+    const { stdout, stderr, exitCode } = await run(String(dir));
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toEqual({
+      keys: ["a", "b", "c", "d"],
+      log: ["b"],
+      names: ["a", "b", "c", "d"],
+    });
+    expect(exitCode).toBe(0);
+  });
+
+  test.concurrent("false: decorated fields do not hide prototype accessors", async () => {
+    using dir = tempDir("udfcf-dec-accessor", {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false },
+      }),
+      "index.ts": `
+        const log: unknown[] = [];
+        const observe = (target: object, key: string) =>
+          void Object.defineProperty(target, key, { set: (value: unknown) => log.push(key, value) });
+        class A {
+          @observe a = 1;
+          b = log.push("b");
+          @observe c?: number;
+          @observe d = 2;
+        }
+        process.stdout.write(JSON.stringify({ keys: Object.keys(new A()), log }));
+      `,
+    });
+    const { stdout, stderr, exitCode } = await run(String(dir));
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toEqual({ keys: ["b"], log: ["a", 1, "b", "d", 2] });
+    expect(exitCode).toBe(0);
+  });
+
   test.concurrent("false: standard-decorated field keeps its initializer for the decorator", async () => {
     using dir = tempDir("udfcf-std-dec", {
       "tsconfig.json": JSON.stringify({ compilerOptions: { useDefineForClassFields: false } }),
