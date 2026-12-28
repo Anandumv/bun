@@ -1,15 +1,32 @@
 pub use bun_ast::trivia::LegalComments;
 
 /// Options for the files that a build writes, which the CLI and `Bun.build` pass on unchanged.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct OutputOptions {
     pub allow_overwrite: bool,
+    /// When false, keep outputs in memory even if `outdir` is set.
+    /// Defaults to true so existing `Bun.build({ outdir })` callers still write.
+    pub write: bool,
     pub abs_paths: AbsPaths,
     /// 0 for no limit.
     pub line_limit: u32,
     pub input_sourcemaps: bool,
     pub omit_css_sourcemaps: bool,
     pub legal_comments: Option<LegalComments>,
+}
+
+impl Default for OutputOptions {
+    fn default() -> Self {
+        Self {
+            allow_overwrite: false,
+            write: true,
+            abs_paths: AbsPaths::default(),
+            line_limit: 0,
+            input_sourcemaps: false,
+            omit_css_sourcemaps: false,
+            legal_comments: None,
+        }
+    }
 }
 
 /// Where paths are absolute instead of relative to the working directory.

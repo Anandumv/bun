@@ -2206,6 +2206,12 @@ interface BuildConfig {
   lineLimit?: number;
   legalComments?: "none" | "inline" | "eof" | "linked" | "external";
   allowOverwrite?: boolean;
+  /**
+   * When `false`, return outputs without writing them even if `outdir` is set.
+   * `outputs[].path` is still the path each file would have been written to.
+   * @default true
+   */
+  write?: boolean;
 
   /**
    * Drop function calls to matching property accesses.

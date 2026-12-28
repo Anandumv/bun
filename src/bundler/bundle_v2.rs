@@ -5157,11 +5157,16 @@ pub mod bv2_impl {
             // Write metafile outputs to disk and add them as OutputFiles.
             // Metafile paths are relative to outdir, like all other output files.
             let outdir = &self.transpiler.resolver.opts.output_dir;
+            let write_outdir: &[u8] = if self.transpiler.options.output.write {
+                outdir
+            } else {
+                &[]
+            };
             if !self.transpiler.options.metafile_json_path.is_empty() {
                 if let Some(mf) = &metafile {
                     write_metafile_output(
                         &mut output_files,
-                        outdir,
+                        write_outdir,
                         &self.transpiler.options.metafile_json_path,
                         mf,
                         crate::options::OutputKind::MetafileJson,
@@ -5172,7 +5177,7 @@ pub mod bv2_impl {
                 if let Some(md) = &metafile_markdown {
                     write_metafile_output(
                         &mut output_files,
-                        outdir,
+                        write_outdir,
                         &self.transpiler.options.metafile_markdown_path,
                         md,
                         crate::options::OutputKind::MetafileMarkdown,

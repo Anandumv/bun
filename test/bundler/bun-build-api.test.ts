@@ -1215,6 +1215,31 @@ describe("Bun.build", () => {
     Bun.gc(true);
   });
 
+  test("write: false with outdir returns outputs and writes nothing", async () => {
+    using dir = tempDir("build-write-false", {
+      "good.ts": `export const x = 1;`,
+    });
+    const outdir = join(String(dir), "out");
+    const result = await Bun.build({
+      entrypoints: [join(String(dir), "good.ts")],
+      outdir,
+      write: false,
+    });
+    expect(result.success).toBe(true);
+    expect(result.outputs).toHaveLength(1);
+    expect(path.relative(outdir, result.outputs[0].path)).toBe("good.js");
+    expect(await result.outputs[0].text()).toContain("x = 1");
+    expect(await Bun.file(join(outdir, "good.js")).exists()).toBe(false);
+    expect(await Bun.file(outdir).exists()).toBe(false);
+
+    const written = await Bun.build({
+      entrypoints: [join(String(dir), "good.ts")],
+      outdir,
+    });
+    expect(written.success).toBe(true);
+    expect(await Bun.file(join(outdir, "good.js")).exists()).toBe(true);
+  });
+
   test("BuildArtifact properties", async () => {
     Bun.gc(true);
     const outdir = tempDirWithFiles("build-artifact-properties", {

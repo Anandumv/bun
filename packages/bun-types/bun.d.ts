@@ -3794,6 +3794,17 @@ declare module "bun" {
     allowOverwrite?: boolean;
 
     /**
+     * Whether to write output files to the filesystem when {@link outdir} is set.
+     *
+     * When `false`, the build still returns `outputs` with meaningful `path`
+     * values (where the files would have been written), but nothing is written.
+     * When `outdir` is omitted, nothing is written regardless of this option.
+     *
+     * @default true
+     */
+    write?: boolean;
+
+    /**
      * Drop function calls to matching property accesses.
      */
     drop?: string[];

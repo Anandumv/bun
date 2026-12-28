@@ -343,7 +343,7 @@ impl JSBundleCompletionTask {
             } else {
                 drop(check_command::take_module_types());
             }
-            if config.outdir.is_empty() {
+            if config.outdir.is_empty() || !config.output.write {
                 return;
             }
             if let Err(error) = write_declarations(&outdir, output_files) {
