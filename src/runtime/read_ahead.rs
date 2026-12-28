@@ -685,7 +685,7 @@ fn transpile(
             drop(data_url_body);
             let code = tools.printer.ctx.get_written();
             let mappings = chunk.take().map_or_else(Vec::new, |it| it.buffer.list);
-            cache.put(code, &mappings, None).ok()?;
+            cache.put(code, &mappings, None, b"").ok()?;
             (String::clone_latin1(code), printed, mappings)
         }
     };

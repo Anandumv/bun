@@ -923,8 +923,14 @@ impl TranspilerJob {
                 dump_source_string(source_mappings, specifier, entry.output_code.byte_slice());
             }
 
+            let is_commonjs_module = entry.metadata.module_type == CacheModuleType::Cjs;
+            let commonjs_static_exports = if is_commonjs_module {
+                String::clone_utf8(&entry.esm_record)
+            } else {
+                String::EMPTY
+            };
             let module_info = if use_isolation_source_provider_cache
-                && entry.metadata.module_type != CacheModuleType::Cjs
+                && !is_commonjs_module
                 && !entry.esm_record.is_empty()
             {
                 analyze_transpiled_module::ModuleInfoDeserialized::create_from_cached_record(
@@ -936,9 +942,10 @@ impl TranspilerJob {
 
             this.resolved_source = ResolvedSource {
                 source_code: core::mem::take(&mut entry.output_code),
-                is_commonjs_module: entry.metadata.module_type == CacheModuleType::Cjs,
+                is_commonjs_module,
                 module_info,
                 tag: this_tag,
+                commonjs_static_exports,
                 ..Default::default()
             };
 
@@ -1011,6 +1018,7 @@ impl TranspilerJob {
 
         let printed_ast = PrintedAst::new(&parse_result.ast);
         let system = printed_ast.system;
+        let commonjs_static_exports = parse_result.ast.commonjs_static_exports;
         let mut module_info: Option<Box<analyze_transpiled_module::ModuleInfo>> =
             if use_isolation_source_provider_cache
                 && system == ModuleSystem::Esm
@@ -1036,6 +1044,7 @@ impl TranspilerJob {
                 debugger: debugger(),
                 cache: &cache,
                 system,
+                commonjs_static_exports: commonjs_static_exports.slice(),
             };
             transpiler.print_with_source_map(
                 // Same per-call `arena` that `transpiler.set_arena(&arena)`
@@ -1090,6 +1099,7 @@ impl TranspilerJob {
                 mi.into_deserialized()
             }),
             tag: this_tag,
+            commonjs_static_exports: String::clone_utf8(commonjs_static_exports.slice()),
             ..ResolvedSource::printed(printed_ast, source_code)
         };
 

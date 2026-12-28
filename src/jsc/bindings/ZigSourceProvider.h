@@ -56,6 +56,13 @@ public:
     bool m_mayNeverRun { false };
     // Set by IsolatedModuleCache::insert() and compared by lookup().
     uint64_t m_madeFromHash { 0 };
+    // ResolvedSource::commonjs_static_exports, taken at create().
+    WTF::String m_commonJSStaticExports;
+
+    bool ignoreESModuleAnnotation() const
+    {
+        return m_tag == ResolvedSourceTagPackageJSONTypeModule;
+    }
 
 private:
     SourceProvider(void* bunVM, ResolvedSource& resolvedSource, Ref<WTF::StringImpl>&& sourceImpl,
@@ -67,6 +74,7 @@ private:
         , m_tag(resolvedSource.tag)
         , m_alreadyBundled(resolvedSource.already_bundled)
         , m_dependsOnMoreThanSource(resolvedSource.depends_on_more_than_source)
+        , m_commonJSStaticExports(resolvedSource.commonjs_static_exports.transferToWTFString())
         , m_bunVM(bunVM)
         , m_source(WTF::move(sourceImpl))
     {

@@ -1415,12 +1415,14 @@ impl VirtualMachine {
         &'a self,
         cache: &'a RuntimeTranspilerCache,
         system: ModuleSystem,
+        commonjs_static_exports: &'a [u8],
     ) -> RuntimeSourceMapHandler<'a> {
         RuntimeSourceMapHandler {
             source_mappings: &self.source_mappings,
             debugger: self.debugger.get(),
             cache,
             system,
+            commonjs_static_exports,
         }
     }
 
@@ -3367,6 +3369,8 @@ pub struct RuntimeSourceMapHandler<'a> {
     pub(crate) debugger: Option<&'a crate::debugger::Debugger>,
     pub(crate) cache: &'a RuntimeTranspilerCache,
     pub(crate) system: ModuleSystem,
+    /// `Ast.commonjs_static_exports` when `system` is CommonJS; stored in the cache record slot.
+    pub(crate) commonjs_static_exports: &'a [u8],
 }
 
 impl bun_js_printer::OnSourceMapChunk for RuntimeSourceMapHandler<'_> {
@@ -3377,8 +3381,12 @@ impl bun_js_printer::OnSourceMapChunk for RuntimeSourceMapHandler<'_> {
         output: &mut bun_core::MutableString,
         module_info: Option<&bun_js_printer::analyze_transpiled_module::ModuleInfo>,
     ) -> bun_js_printer::Result<()> {
-        self.cache
-            .put(&output.list, &chunk.buffer.list, module_info)?;
+        self.cache.put(
+            &output.list,
+            &chunk.buffer.list,
+            module_info,
+            self.commonjs_static_exports,
+        )?;
 
         // Take the inline-sourcemap path only when a
         // debugger is present AND it is *not* in `.connect` mode — `.connect`

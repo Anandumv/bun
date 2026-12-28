@@ -1303,7 +1303,19 @@ size_t JSCommonJSModule::estimatedSize(JSC::JSCell* cell, JSC::VM& vm)
             additionalSize *= 2;
         }
     }
+    if (auto* impl = thisObject->m_staticExports.impl())
+        additionalSize += impl->cost();
     return Base::estimatedSize(cell, vm) + additionalSize;
+}
+
+void JSCommonJSModule::setStaticExportsFrom(Zig::SourceProvider& provider)
+{
+    this->m_staticExports = provider.m_commonJSStaticExports;
+}
+
+void JSCommonJSModule::takeStaticExports(ResolvedSource& source)
+{
+    this->m_staticExports = source.commonjs_static_exports.transferToWTFString();
 }
 
 void JSCommonJSModule::destroy(JSC::JSCell* cell)
@@ -1528,16 +1540,127 @@ void populateESMExports(
     }
 }
 
-void JSCommonJSModule::toSyntheticSource(JSC::JSGlobalObject* globalObject,
+// What require(specifier) inside `module` resolved to, if it is a loaded CommonJS module.
+static JSCommonJSModule* loadedReexportTarget(Zig::GlobalObject* globalObject, JSCommonJSModule* module, const WTF::String& specifier)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue filenameValue = module->filename();
+    if (!filenameValue || !filenameValue.isString())
+        return nullptr;
+
+    JSValue specifierValue = jsString(vm, specifier);
+    JSValue resolved = JSValue::decode(Bun__resolveSync(globalObject, JSValue::encode(specifierValue), JSValue::encode(filenameValue), false, false));
+    if (scope.exception()) [[unlikely]] {
+        // A termination stays pending for the caller to notice.
+        (void)scope.tryClearException();
+        return nullptr;
+    }
+    if (!resolved || !resolved.isString())
+        return nullptr;
+
+    JSValue entry = requireMapOf(globalObject, module->moduleGraph())->get(globalObject, resolved);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    if (!entry)
+        return nullptr;
+    return dynamicDowncast<JSCommonJSModule>(entry);
+}
+
+// Decodes m_staticExports (format: src/js_parser/commonjs_static_exports.rs).
+static void appendStaticExports(
+    Zig::GlobalObject* globalObject,
+    JSCommonJSModule* module,
+    JSC::IdentifierSet& exported,
+    Vector<JSCommonJSModule*, 4>& visiting,
+    Vector<JSC::Identifier, 4>& exportNames,
+    JSC::MarkedArgumentBuffer& exportValues)
+{
+    if (module->m_staticExports.isEmpty() || visiting.contains(module))
+        return;
+    visiting.append(module);
+
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    // Keep our own reference: resolving a re-export can run plugin code.
+    WTF::String serializedString = module->m_staticExports;
+    StringView serialized = serializedString;
+    size_t i = 0;
+    while (i < serialized.length()) {
+        char16_t kind = serialized[i++];
+        size_t length = 0;
+        size_t digitsStart = i;
+        while (i < serialized.length() && isASCIIDigit(serialized[i])) {
+            length = length * 10 + (serialized[i] - '0');
+            i++;
+            if (length > serialized.length())
+                return;
+        }
+        // Anything unexpected means the rest cannot be trusted either.
+        if (i == digitsStart || i >= serialized.length() || serialized[i] != ':')
+            return;
+        i++;
+        if (length > serialized.length() - i)
+            return;
+        StringView text = serialized.substring(i, length);
+        i += length;
+        if (text.isEmpty())
+            continue;
+
+        switch (kind) {
+        case 'e': {
+            JSC::Identifier name = JSC::Identifier::fromString(vm, text.toString());
+            if (!exported.add(name.impl()).isNewEntry)
+                continue;
+            exportNames.append(WTF::move(name));
+            exportValues.append(jsUndefined());
+            continue;
+        }
+        case 'r': {
+            JSCommonJSModule* target = loadedReexportTarget(globalObject, module, text.toString());
+            RETURN_IF_EXCEPTION(scope, );
+            if (target) {
+                appendStaticExports(globalObject, target, exported, visiting, exportNames, exportValues);
+                RETURN_IF_EXCEPTION(scope, );
+            }
+            continue;
+        }
+        default:
+            return;
+        }
+    }
+}
+
+static void appendMissingStaticExports(
+    Zig::GlobalObject* globalObject,
+    JSCommonJSModule* module,
+    Vector<JSC::Identifier, 4>& exportNames,
+    JSC::MarkedArgumentBuffer& exportValues)
+{
+    if (module->m_staticExports.isEmpty())
+        return;
+    JSC::IdentifierSet exported;
+    for (auto& name : exportNames)
+        exported.add(name.impl());
+    Vector<JSCommonJSModule*, 4> visiting;
+    appendStaticExports(globalObject, module, exported, visiting, exportNames, exportValues);
+}
+
+void JSCommonJSModule::toSyntheticSource(JSC::JSGlobalObject* lexicalGlobalObject,
     const JSC::Identifier& moduleKey,
     Vector<JSC::Identifier, 4>& exportNames,
     JSC::MarkedArgumentBuffer& exportValues)
 {
-    auto scope = DECLARE_THROW_SCOPE(JSC::getVM(globalObject));
+    auto scope = DECLARE_THROW_SCOPE(JSC::getVM(lexicalGlobalObject));
     auto result = this->exportsObject();
     RETURN_IF_EXCEPTION(scope, );
 
-    RELEASE_AND_RETURN(scope, populateESMExports(globalObject, result, exportNames, exportValues, this->ignoreESModuleAnnotation));
+    populateESMExports(lexicalGlobalObject, result, exportNames, exportValues, this->ignoreESModuleAnnotation);
+    RETURN_IF_EXCEPTION(scope, );
+
+    // Like Node.js, names found in the source but not on the evaluated object link as undefined.
+    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    RELEASE_AND_RETURN(scope, appendMissingStaticExports(globalObject, this, exportNames, exportValues));
 }
 
 void JSCommonJSModule::setExportsObject(JSC::JSValue exportsObject)
@@ -1824,6 +1947,7 @@ void JSCommonJSModule::evaluate(
 
     auto sourceProvider = Zig::SourceProvider::create(globalObject, source, JSC::SourceProviderSourceType::Program, isBuiltIn);
     this->ignoreESModuleAnnotation = source.tag == ResolvedSourceTagPackageJSONTypeModule;
+    this->setStaticExportsFrom(sourceProvider.get());
     if (!isBuiltIn && !globalObject->hasOverriddenModuleWrapper && Bun::IsolatedModuleCache::canUse(vm, globalObject->bunVM())) {
         Bun::IsolatedModuleCache::insertIfAbsent(vm, key, sourceProvider.get());
         Bun::IsolatedModuleCache::didLoadInGraph(globalObject, moduleGraph(), key);
@@ -1847,6 +1971,7 @@ void JSCommonJSModule::evaluate(
 {
     auto& vm = JSC::getVM(globalObject);
     this->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
+    this->setStaticExportsFrom(static_cast<Zig::SourceProvider&>(sourceProvider.get()));
     if (this->hasEvaluated)
         return;
     this->sourceCode = JSC::SourceCode(WTF::move(sourceProvider));
@@ -1872,6 +1997,7 @@ void JSCommonJSModule::evaluateWithPotentiallyOverriddenCompile(
             throwTypeError(globalObject, scope, "module._compile is not a function"_s);
             return;
         }
+        this->takeStaticExports(source);
         WTF::String sourceString = source.source_code.transferToWTFString();
         // Remove the wrapper from the source string, since the transpiler has added it.
         auto trimStart = sourceString.find('\n');
@@ -2020,6 +2146,8 @@ static JSC::SourceCode commonJSModuleSyntheticSourceCode(const SourceOrigin& sou
                     auto* moduleObject = createModuleObjectForImport(globalObject, graph.get(), entry, filename, filename, provider.releaseNonNull());
                     RETURN_IF_EXCEPTION(scope, nullptr);
                     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
+                    if (auto* sourceProvider = moduleObject->sourceCode.provider())
+                        moduleObject->setStaticExportsFrom(static_cast<Zig::SourceProvider&>(*sourceProvider));
                     entry = moduleObject;
                     if (dataOfTypedRequire) {
                         requireMap->set(globalObject, keyValue, dataOfTypedRequire);
@@ -2066,6 +2194,8 @@ static JSC::SourceCode commonJSModuleSyntheticSourceCode(const SourceOrigin& sou
                         JSValue exports = moduleObject->exportsObject();
                         RETURN_IF_EXCEPTION(scope, nullptr);
                         populateESMExports(globalObject, exports, exportNames, exportValues, moduleObject->ignoreESModuleAnnotation, true);
+                        RETURN_IF_EXCEPTION(scope, nullptr);
+                        appendMissingStaticExports(globalObject, moduleObject, exportNames, exportValues);
                         RETURN_IF_EXCEPTION(scope, nullptr);
                         for (size_t i = 0; i < exportValues.size(); ++i) {
                             if (!exportValues.at(i)) [[unlikely]]
@@ -2123,6 +2253,7 @@ std::optional<JSC::SourceCode> createCommonJSModule(
     }
 
     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
+    moduleObject->setStaticExportsFrom(static_cast<Zig::SourceProvider&>(sourceProvider.get()));
     moduleObject->isAwaitedByImport = true;
 
     return commonJSModuleSyntheticSourceCode(sourceOrigin, sourceURL, graph, ignoreESModuleAnnotation, WTF::move(sourceProvider));

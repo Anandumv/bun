@@ -9,6 +9,7 @@
 
 namespace Zig {
 class GlobalObject;
+class SourceProvider;
 }
 namespace JSC {
 class SourceCode;
@@ -98,6 +99,8 @@ public:
     JSC::WriteBarrier<JSModuleGraph> m_moduleGraph;
 
     bool ignoreESModuleAnnotation { false };
+    // ResolvedSource::commonjs_static_exports, decoded by toSyntheticSource.
+    WTF::String m_staticExports;
     // require(file, { type }) has put data here in place of what the file exports. A later require() of the file gets it too, but an import() runs the file.
     bool holdsDataOfTypedRequire { false };
     // False means no parent's m_children holds this module, so addChild need not search. Unlike isListedAsChild, it stays true once set.
@@ -142,6 +145,8 @@ public:
     void evaluate(Zig::GlobalObject* globalObject, const WTF::String& sourceURL, ResolvedSource& resolvedSource, bool isBuiltIn);
     void evaluate(Zig::GlobalObject* globalObject, Ref<JSC::SourceProvider>&& sourceProvider, bool ignoreESModuleAnnotation);
     void evaluateWithPotentiallyOverriddenCompile(Zig::GlobalObject* globalObject, const WTF::String& sourceURL, JSValue keyJSString, ResolvedSource& resolvedSource);
+    void setStaticExportsFrom(Zig::SourceProvider&);
+    void takeStaticExports(ResolvedSource&);
     inline void evaluate(Zig::GlobalObject* globalObject, const WTF::String& sourceURL, ResolvedSource& resolvedSource)
     {
         return evaluate(globalObject, sourceURL, resolvedSource, false);
